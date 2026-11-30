@@ -95,6 +95,7 @@ def send_email(
     reference_doctype=None,
     reference_name=None,
     in_reply_to=None,
+    inline_images=None,
     log_title="Email Send Failed",
     raise_on_error=False,
 ):
@@ -118,6 +119,9 @@ def send_email(
         args["attachments"] = attachments
     if in_reply_to:
         args["in_reply_to"] = in_reply_to
+    if inline_images:
+        # [{"filename": ..., "filecontent": bytes}], referenced as <img embed="filename">
+        args["inline_images"] = inline_images
 
     try:
         frappe.sendmail(**args)

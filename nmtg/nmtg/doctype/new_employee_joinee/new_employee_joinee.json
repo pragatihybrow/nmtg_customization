@@ -34,7 +34,9 @@
   "company_details_section",
   "company",
   "department",
+  "employment_type",
   "employee_number",
+  "employee_onboarding",
   "column_break_25",
   "designation",
   "reports_to",
@@ -299,6 +301,21 @@
    "oldfieldname": "department",
    "oldfieldtype": "Link",
    "options": "Department"
+  },
+  {
+   "fieldname": "employee_onboarding",
+   "fieldtype": "Link",
+   "label": "Employee Onboarding",
+   "options": "Employee Onboarding",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employment_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Employment Type",
+   "options": "Employment Type"
   },
   {
    "fieldname": "employee_number",
@@ -833,7 +850,7 @@
  "image_field": "image",
  "is_tree": 1,
  "links": [],
- "modified": "2026-11-10 12:24:20.874423",
+ "modified": "2026-11-30 19:30:00.000000",
  "modified_by": "Administrator",
  "module": "NMTG",
  "name": "New Employee Joinee",

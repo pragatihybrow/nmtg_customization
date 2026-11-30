@@ -81,6 +81,9 @@ def create_new_employee_joinee(doc, method=None):
 	if doc.get("job_applicant"):
 		applicant = frappe.get_doc("Job Applicant", doc.job_applicant)
 		copy_matching_fields(applicant, joinee)
+		# explicit: the field names differ between the doctypes in this chain
+		if applicant.get("employment_type"):
+			joinee.employment_type = applicant.employment_type
 		first, _sep, last = (applicant.applicant_name or "").partition(" ")
 		joinee.first_name = first
 		joinee.last_name = last
@@ -137,6 +140,9 @@ def make_employee(source_name, target_doc=None):
 
 	def post_process(source, target):
 		target.new_employee_joinee = source.name
+		# re-stated so the value survives even if the mapper skips the field
+		if source.get("employment_type"):
+			target.employment_type = source.employment_type
 
 	mapping = {
 		"New Employee Joinee": {
@@ -161,6 +167,20 @@ def make_employee(source_name, target_doc=None):
 # ---------------------------------------------------------------------------
 # 3. Employee after_insert -> link back + copy attachments
 # ---------------------------------------------------------------------------
+
+def set_employment_type_from_job_applicant(doc, method=None):
+	"""Employee before_insert: fall back to the Job Applicant's Employment Type.
+
+	Covers Employees created without a joinee (e.g. HRMS' own Employee Onboarding
+	-> Employee mapping, which only carries `job_applicant`). Never overwrites a
+	value that is already set."""
+	if doc.get("employment_type") or not doc.get("job_applicant"):
+		return
+
+	employment_type = frappe.db.get_value("Job Applicant", doc.job_applicant, "employment_type")
+	if employment_type:
+		doc.employment_type = employment_type
+
 
 def link_back_to_joinee(doc, method=None):
 	if not doc.get("new_employee_joinee"):
