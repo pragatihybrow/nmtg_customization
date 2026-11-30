@@ -316,7 +316,9 @@ doc_events = {
         "validate": "nmtg.override.supplier.validate",
     },
     "Lead": {
-        "validate": "nmtg.override.api.validate_lead",
+        "validate":[ "nmtg.override.api.validate_lead",
+                     "nmtg.override.address_lead_sync.lead_validate",],
+        "on_update": "nmtg.override.address_lead_sync.lead_on_update",
     },
     "Supplier Audit": {
         "on_submit": "nmtg.override.supplier.update_supplier_next_audit_date",
@@ -378,6 +380,8 @@ doc_events = {
     },
     "Address": {
         "before_naming": "nmtg.override.api.set_state_in_title",
+        "validate": "nmtg.override.address_lead_sync.address_validate",
+        "on_update": "nmtg.override.address_lead_sync.address_on_update",
     },
     "Payment Request": {
         "on_submit": "nmtg.override.payment_request.send_proforma_invoice_email",
@@ -392,6 +396,7 @@ doc_events = {
     "Employee": {
         "after_insert": "nmtg.nmtg.doctype.new_employee_joinee.new_employee_joinee.link_back_to_joinee",
     },
+  
 }
 
 
