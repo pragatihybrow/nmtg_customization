@@ -6,6 +6,10 @@ frappe.ui.form.on('Customer', {
         toggle_dealer_customer(frm);
     },
 
+    custom_customer__type_remove: function(frm) {
+        toggle_dealer_customer(frm);
+    },
+
     custom_industrys: function(frm) {
         frm.set_value('custom_application', []);
         set_application_filter(frm);
@@ -21,9 +25,11 @@ frappe.ui.form.on('Customer', {
         set_application_filter(frm);
         toggle_dealer_customer(frm);
     },
+
     customer_group(frm) {
         toggle_dealer_customer(frm);
     },
+
     setup(frm) {
         frm.set_query("custom_address", "sales_team", function (doc, cdt, cdn) {
             return {
@@ -34,7 +40,24 @@ frappe.ui.form.on('Customer', {
                 },
             };
         });
+
+        frm.set_query("address", "custom_dealer_customer", function (doc, cdt, cdn) {
+            const row = locals[cdt][cdn];
+
+            if (!row.dealer_customer) {
+                return { filters: { name: "__none__" } };
+            }
+
+            return {
+                query: "frappe.contacts.doctype.address.address.address_query",
+                filters: {
+                    link_doctype: "Customer",
+                    link_name: row.dealer_customer
+                }
+            };
+        });
     },
+
     before_workflow_action: function (frm) {
         if (frm.selected_workflow_action !== 'Reject') {
             return;
@@ -158,13 +181,8 @@ function set_application_filter(frm) {
     });
 }
 
-
-
 frappe.ui.form.on("Customer Type CT", {
     customer_type(frm) {
-        toggle_dealer_customer(frm);
-    },
-    custom_customer__type_remove(frm) {
         toggle_dealer_customer(frm);
     }
 });
@@ -178,3 +196,8 @@ function toggle_dealer_customer(frm) {
     frm.toggle_display("custom_dealer_customer", show_dealer_table);
 }
 
+frappe.ui.form.on("Dealer Customer CT", {
+    dealer_customer(frm, cdt, cdn) {
+        frappe.model.set_value(cdt, cdn, "address", null);
+    }
+});

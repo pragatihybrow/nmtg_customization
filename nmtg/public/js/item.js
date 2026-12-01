@@ -73,8 +73,7 @@ frappe.ui.form.on("Item", {
                 primary_action_label: __("Continue"),
                 primary_action: function(values) {
                     answered = true;
-                    // Not stored in any field: sent with the doc and used only
-                    // by the server while building the item name
+                   
                     frm.doc.special_suffix_tmp = values.is_special
                         ? (values.special_suffix || "").trim()
                         : "";
@@ -87,8 +86,7 @@ frappe.ui.form.on("Item", {
                 }
             });
 
-            // If the dialog is dismissed without hitting Continue (Esc / click outside),
-            // don't block the save - just proceed with the current value.
+           
             dialog.$wrapper.on("hidden.bs.modal", function () {
                 if (!answered) {
                     resolve();
@@ -180,7 +178,6 @@ frappe.ui.form.on("Item", {
             }
         });
 
-        // Re-evaluate visible fields now that material type changed
         apply_item_settings_fields(frm);
     }
 
@@ -207,7 +204,6 @@ function toggle_models_field(frm) {
 
 function set_models_filter(frm) {
     if (!frm.doc.custom_sub_product_group) {
-        // Block all when no sub product group selected
         frm.set_query("custom_models", function() {
             return {
                 filters: [["Model", "name", "=", "__no_match__"]]
@@ -222,7 +218,6 @@ function set_models_filter(frm) {
                 .map(row => row.model)
                 .filter(Boolean);
 
-            // For Table MultiSelect, set_query uses the fieldname directly
             frm.set_query("custom_models", function() {
                 return {
                     filters: [
@@ -242,16 +237,13 @@ function generate_item_name(frm) {
     let thread_diameter = frm.doc.custom_thread_diameter || "";
     let pitch = frm.doc.custom_pitch_ || "";
 
-    // Actual Size Example:
-    // 17X47X20
+  
     let actual_size = frm.doc.custom_actual_size || "";
 
     let item_name = "";
 
-    // Threaded Items
     if (uom === "Inches" || uom === "MM") {
 
-        // Remove existing M/P if present
         let diameter = thread_diameter.toString()
             .replace(/M/gi, "")
             .trim();
@@ -260,7 +252,6 @@ function generate_item_name(frm) {
             .replace(/P/gi, "")
             .trim();
 
-        // Apply standard format
         item_name = `${model} - M${diameter} x ${pitchValue}P`;
     }
 
@@ -269,7 +260,6 @@ function generate_item_name(frm) {
         let formatted_size = actual_size;
         if (actual_size) {
 
-            // Support both X and x
             let normalized_size = actual_size.replace(/x/g, "X");
 
             let parts = normalized_size.split("X");
@@ -285,14 +275,12 @@ function generate_item_name(frm) {
             }
         }
 
-        // Finished Goods
         if (item_group === "Finished Goods") {
 
             item_name =
                 `FG ${model} - ${formatted_size}`;
         }
 
-        // Other Components
         else {
 
             item_name =
@@ -329,7 +317,6 @@ function generate_item_code(frm) {
 
             let code = item.item_code || "";
 
-            // Extract numeric part after base code
             let sequence_part = code.replace(base_code, "");
 
             let number = parseInt(sequence_part, 10);
@@ -393,7 +380,6 @@ function find_matching_item_settings_row(settings, frm) {
     const material_type_ok = row =>
         !row.material_type || row.material_type === frm.doc.custom_material_type;
 
-    // Tier 1: exact match on item_group + product_group + sub_product_group
     if (frm.doc.custom_sub_product_group) {
         let exact = settings.find(row =>
             row.item_group === frm.doc.item_group &&
@@ -404,8 +390,6 @@ function find_matching_item_settings_row(settings, frm) {
         if (exact) return exact;
     }
 
-    // Tier 2: fallback — item_group + product_group only, catch-all row
-    // (a settings row with no sub_product_group set)
     return settings.find(row =>
         row.item_group === frm.doc.item_group &&
         row.product_group === frm.doc.custom_product_group &&
@@ -526,7 +510,6 @@ function set_quality_category_required(frm) {
 
 
 function create_logistic(frm) {
-    // Re-check just before creating, in case one was made after the form loaded
     frappe.db
         .get_value("Logistic", { item_code: frm.doc.name }, "name")
         .then(r => {

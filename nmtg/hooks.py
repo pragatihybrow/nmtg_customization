@@ -324,14 +324,16 @@ doc_events = {
         "on_submit": "nmtg.override.supplier.update_supplier_next_audit_date",
     },
     "Customer": {
-        "validate": "nmtg.override.api.set_custom_dealer",
+        # "validate": "nmtg.override.api.set_custom_dealer",
+          "validate": "nmtg.override.customer_dealer.validate_dealer_customers",
+        "on_update": "nmtg.override.customer_dealer.sync_custom_dealer",
         # "before_validate": "nmtg.override.customer.set_sales_team_allocation",
     },
     "Opportunity": {
         "before_insert": "nmtg.override.opportunity.set_contact_recipient_emails",
         "validate": "nmtg.override.opportunity.set_contact_recipient_emails",
     },
-    # was defined twice before, so the first definition was lost
+
     "Quotation": {
         "before_insert": "nmtg.override.api.reset_role_assigned_on_create_from_opportunity",
         "validate": ["nmtg.override.quotation.set_customer_ref_codes",

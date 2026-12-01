@@ -1,6 +1,14 @@
 const MODE_OF_TRANSPORT_OPTIONS = ["Air", "Road", "Ship"];
 const MODE_OF_TRANSPORT_FIELD = "custom_mode_of_transportation";
 
+// Fields that must be filled before the email to Freight and Forwarder can be sent
+const FREIGHT_MANDATORY_FIELDS = [
+    "custom_port_of_loading",
+    "custom_port_of_discharge",
+    "custom_mode_of_transportation",
+    "custom_shipment_type",
+];
+
 frappe.ui.form.on("Quotation", {
     onload: function(frm) {
         if (frm.is_new()) {
@@ -56,12 +64,14 @@ frappe.ui.form.on("Quotation", {
             frappe.dynamic_link = { doc: frm.doc, fieldname: "party_name", doctype: "Enquiry" };
         }
     },
-
     party_name: function (frm) {
         set_dealer_from_customer(frm);
         set_terms_from_customer(frm);
     },
 
+    customer_address: function (frm) {
+        set_dealer_from_customer(frm);
+    },
     quotation_to: function (frm) {
         if (frm.doc.quotation_to !== "Customer") {
             frm.set_value("custom_dealer_name", null);
@@ -76,6 +86,7 @@ frappe.ui.form.on("Quotation", {
 
     after_save: function (frm) {
         setup_dealer_liason_type(frm);
+        sync_customer_defaults(frm);
         sync_terms_to_master(frm);
     },
 
@@ -101,6 +112,7 @@ frappe.ui.form.on("Quotation", {
         set_valid_till(frm);
         lm_render(frm);
         render_mode_of_transport_checkboxes(frm);
+        toggle_freight_email_mandatory(frm);
 
         render_crm_notes(frm);
         render_crm_activities(frm);
@@ -117,33 +129,21 @@ frappe.ui.form.on("Quotation", {
         if (frm.is_new() && frm.doc.quotation_to === "Customer" && frm.doc.party_name && !frm.doc.tc_name) {
             set_terms_from_customer(frm);
         }
-
-        if (!frm.is_new() && frm.doc.custom_dealer_name) {
-            frm.add_custom_button(__("Email Dealer"), () => email_dealer(frm));
+        if (
+            !frm.is_new() &&
+            frm.doc.custom_dealer_name &&
+            frm.doc.workflow_state === "Sent For Dealer Approval"
+        ) {
+            frm.add_custom_button(__("Email Dealer"), () => {
+                email_dealer(frm);
+            });
         }
 
         if (frm.doc.docstatus !== 0 || frm.is_new()) {
             return;
         }
 
-        // frm.add_custom_button(__("Quotation History"), () => {
-        //     if (!frm.doc.party_name && !frm.doc.customer_name) {
-        //         frappe.msgprint(__("Please select a customer first."));
-        //         return;
-        //     }
-
-        //     frappe.route_options = {
-        //         view_by: "Customer Wise",
-        //         company: frm.doc.company,
-        //         customer_name: frm.doc.customer_name || frm.doc.party_name
-        //     };
-
-        //     frappe.set_route(
-        //         "query-report",
-        //         "Quotation History Item wise & Customer wise"
-        //     );
-        // }, __("View"));
-
+        
         frm.add_custom_button(
             __("Item-wise Sales History"),
             () => open_item_wise_sales_history(frm),
@@ -191,6 +191,50 @@ frappe.ui.form.on("Quotation", {
 
     custom_add_freight: function (frm) {
         lm_add_freight(frm);
+    },
+
+    // Ticking "Send Email To Freight and Forwarder": validate shipment details + ask for confirmation
+    custom_send_email_to_freight_and_forwarder: function (frm) {
+        toggle_freight_email_mandatory(frm);
+
+        if (!frm.doc.custom_send_email_to_freight_and_forwarder) return;
+
+        const missing = get_missing_freight_fields(frm);
+        if (missing.length) {
+            frm.set_value("custom_send_email_to_freight_and_forwarder", 0);
+            frappe.msgprint({
+                title: __("Missing Shipment Details"),
+                indicator: "red",
+                message: __("Please fill the following before sending email to Freight and Forwarder:") +
+                    "<br><br><b>" + missing.join("<br>") + "</b>",
+            });
+            return;
+        }
+
+        frappe.confirm(
+            __("Email will be sent to <b>{0}</b> when you save this Quotation. Do you want to continue?",
+                [frm.doc.custom_freight_and_forwarder_email || ""]),
+            () => {
+                // confirmed - keep checked
+            },
+            () => {
+                frm.set_value("custom_send_email_to_freight_and_forwarder", 0);
+            }
+        );
+    },
+
+    // Safety net: block save if the email is requested but shipment details are missing
+    validate: function (frm) {
+        if (!frm.doc.custom_send_email_to_freight_and_forwarder) return;
+
+        const missing = get_missing_freight_fields(frm);
+        if (missing.length) {
+            frappe.throw({
+                title: __("Missing Shipment Details"),
+                message: __("Please fill the following before sending email to Freight and Forwarder:") +
+                    "<br><br><b>" + missing.join("<br>") + "</b>",
+            });
+        }
     },
 
     before_workflow_action: function (frm) {
@@ -252,6 +296,17 @@ frappe.ui.form.on("Quotation", {
         });
     },
 });
+
+function get_missing_freight_fields(frm) {
+    return FREIGHT_MANDATORY_FIELDS
+        .filter((f) => !(frm.doc[f] || "").toString().trim())
+        .map((f) => __(frm.fields_dict[f] ? frm.fields_dict[f].df.label : f));
+}
+
+function toggle_freight_email_mandatory(frm) {
+    const reqd = frm.doc.custom_send_email_to_freight_and_forwarder ? 1 : 0;
+    FREIGHT_MANDATORY_FIELDS.forEach((f) => frm.set_df_property(f, "reqd", reqd));
+}
 
 function alias_notes_field(frm) {
     if (Object.getOwnPropertyDescriptor(frm.doc, "notes")) return;
@@ -373,10 +428,17 @@ function show_pending_quotation_message(frm) {
             company: frm.doc.company,
             quotation: frm.doc.name,
         },
-        callback(r) {
-            if (frm.dashboard.clear_comment) frm.dashboard.clear_comment();
-
+        async callback(r) {
             const data = (r.message || []).filter((d) => d.quotations && d.quotations.length);
+
+            // Sales Orders created against these quotations (quotation name -> [{name, status}])
+            const so_map = data.length
+                ? await fetch_sales_orders_for_quotations(
+                      [...new Set(data.flatMap((d) => d.quotations.map((q) => q.quotation)))]
+                  )
+                : {};
+
+            if (frm.dashboard.clear_comment) frm.dashboard.clear_comment();
             if (!data.length) return;
 
             const esc = frappe.utils.escape_html;
@@ -416,6 +478,7 @@ function show_pending_quotation_message(frm) {
                                     <th>${__("Customer")}</th>
                                     <th>${__("Date")}</th>
                                     <th>${__("Status")}</th>
+                                    <th>${__("Sales Order")}</th>
                                     <th style="text-align:right">${__("Qty")}</th>
                                     <th style="text-align:right">${__("Pending Delivery")}</th>
                                 </tr>
@@ -429,6 +492,7 @@ function show_pending_quotation_message(frm) {
                                         <td>${esc(q.customer || "")}</td>
                                         <td>${frappe.datetime.str_to_user(q.date)}</td>
                                         <td>${esc(q.status || "")}${q.docstatus === 0 ? " (" + __("Draft") + ")" : ""}</td>
+                                        <td>${sales_order_status_html(so_map[q.quotation])}</td>
                                         <td style="text-align:right">${q.qty}</td>
                                         <td style="text-align:right">${q.pending_qty}</td>
                                     </tr>`
@@ -448,40 +512,98 @@ function show_pending_quotation_message(frm) {
     });
 }
 
+// Non-cancelled Sales Orders linked to the given quotations via Sales Order Item.prevdoc_docname
+async function fetch_sales_orders_for_quotations(quotation_names) {
+    const map = {};
+    if (!quotation_names.length) return map;
+
+    try {
+        const items = await frappe.call({
+            method: "frappe.client.get_list",
+            args: {
+                doctype: "Sales Order Item",
+                parent: "Sales Order",
+                filters: {
+                    prevdoc_docname: ["in", quotation_names],
+                    docstatus: ["<", 2],
+                },
+                fields: ["parent", "prevdoc_docname"],
+                limit_page_length: 0,
+            },
+        });
+
+        const links = items.message || [];
+        const so_names = [...new Set(links.map((l) => l.parent))];
+        if (!so_names.length) return map;
+
+        const sos = await frappe.call({
+            method: "frappe.client.get_list",
+            args: {
+                doctype: "Sales Order",
+                filters: { name: ["in", so_names] },
+                fields: ["name", "status", "docstatus"],
+                limit_page_length: 0,
+            },
+        });
+
+        const so_by_name = {};
+        (sos.message || []).forEach((so) => (so_by_name[so.name] = so));
+
+        const seen = new Set();
+        links.forEach((l) => {
+            const so = so_by_name[l.parent];
+            const key = l.prevdoc_docname + "|" + l.parent;
+            if (!so || seen.has(key)) return;
+            seen.add(key);
+            (map[l.prevdoc_docname] = map[l.prevdoc_docname] || []).push(so);
+        });
+    } catch (e) {
+        console.error("fetch_sales_orders_for_quotations", e);
+    }
+    return map;
+}
+
+function sales_order_status_html(sales_orders) {
+    if (!sales_orders || !sales_orders.length) {
+        return `<span class="text-muted">${__("Pending")}</span>`;
+    }
+    const esc = frappe.utils.escape_html;
+    return sales_orders
+        .map((so) => `<a href="/app/sales-order/${encodeURIComponent(so.name)}">${esc(so.name)}</a>`)
+        .join("<br>");
+}
+
 function set_dealer_from_customer(frm) {
+    if (frm.doc.docstatus !== 0) return;
+
+    const token = (frm.__dealer_token = (frm.__dealer_token || 0) + 1);
+
+    const apply = (dealer, email) => {
+        if ((frm.doc.custom_dealer_name || null) !== (dealer || null)) {
+            frm.set_value("custom_dealer_name", dealer || null);
+        }
+        if ((frm.doc.custom_dealer_email || null) !== (email || null)) {
+            frm.set_value("custom_dealer_email", email || null);
+        }
+    };
+
     if (frm.doc.quotation_to !== "Customer" || !frm.doc.party_name) {
-        if (frm.doc.custom_dealer_name) {
-            frm.set_value("custom_dealer_name", null);
-        }
-        if (frm.doc.custom_dealer_email) {
-            frm.set_value("custom_dealer_email", null);
-        }
+        apply(null, null);
         return;
     }
 
-    frappe.db.get_value("Customer", frm.doc.party_name, "custom_dealer")
-        .then((r) => {
-            const dealer = r && r.message ? r.message.custom_dealer : null;
-
-            if ((dealer || null) !== (frm.doc.custom_dealer_name || null)) {
-                frm.set_value("custom_dealer_name", dealer || null);
-            }
-
-            if (!dealer) {
-                if (frm.doc.custom_dealer_email) {
-                    frm.set_value("custom_dealer_email", null);
-                }
-                return;
-            }
-
-            frappe.db.get_value("Customer", dealer, "email_id").then((res) => {
-                const email = res && res.message ? res.message.email_id : null;
-
-                if ((email || null) !== (frm.doc.custom_dealer_email || null)) {
-                    frm.set_value("custom_dealer_email", email || null);
-                }
-            });
-        });
+    frappe.call({
+        method: "nmtg.override.customer_dealer.get_dealer_for_customer",
+        args: {
+            customer: frm.doc.party_name,
+            address: frm.doc.customer_address || "",
+        },
+        callback: function (r) {
+            if (token !== frm.__dealer_token) return;
+            const res = r.message || {};
+            apply(res.dealer, res.email);
+        },
+    });
 }
 
 const DEALER_LIASON_OPTIONS = [
@@ -680,6 +802,43 @@ function set_valid_till(frm) {
         "valid_till",
         frappe.datetime.add_days(frm.doc.transaction_date, 120)
     );
+}
+
+// Copy Payment Terms Template / Terms and Conditions chosen on the quotation back to the
+// Customer master, but only into fields that are still empty there (never overwrites).
+function sync_customer_defaults(frm) {
+    if (frm.doc.quotation_to !== "Customer" || !frm.doc.party_name) return;
+
+    const quotation_values = {
+        payment_terms: frm.doc.payment_terms_template,
+        custom_terms: frm.doc.tc_name,
+    };
+    if (!quotation_values.payment_terms && !quotation_values.custom_terms) return;
+
+    frappe.db
+        .get_value("Customer", frm.doc.party_name, ["payment_terms", "custom_terms"])
+        .then((r) => {
+            const customer = (r && r.message) || {};
+            const updates = {};
+
+            Object.keys(quotation_values).forEach((field) => {
+                if (quotation_values[field] && !customer[field]) {
+                    updates[field] = quotation_values[field];
+                }
+            });
+
+            if (!Object.keys(updates).length) return;
+
+            frappe.db.set_value("Customer", frm.doc.party_name, updates).then(() => {
+                const labels = [];
+                if (updates.payment_terms) labels.push(__("Payment Terms"));
+                if (updates.custom_terms) labels.push(__("Terms and Conditions"));
+                frappe.show_alert({
+                    message: __("{0} saved to Customer {1}", [labels.join(" & "), frm.doc.party_name]),
+                    indicator: "green",
+                });
+            });
+        });
 }
 
 function sync_terms_to_master(frm) {
@@ -1708,7 +1867,7 @@ function add_item_wise_quotation_buttons(frm) {
                 return;
             }
 
-            if (tries > 50) clearInterval(timer); // give up after ~10 seconds
+            if (tries > 50) clearInterval(timer); 
         }, 200);
     }
 

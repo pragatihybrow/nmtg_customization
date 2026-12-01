@@ -1,6 +1,14 @@
 const MODE_OF_TRANSPORT_OPTIONS = ["Air", "Road", "Ship"];
 const MODE_OF_TRANSPORT_FIELD = "custom_mode_of_transportation";
 
+// Fields that must be filled before the email to Freight and Forwarder can be sent
+const FREIGHT_MANDATORY_FIELDS = [
+    "custom_port_of_loading",
+    "custom_port_of_discharge",
+    "custom_mode_of_transportation",
+    "custom_shipment_type",
+];
+
 frappe.ui.form.on("Sales Order", {
     setup: function (frm) {
         frm.set_query("custom_select_freight_and_forwarder", function () {
@@ -37,12 +45,57 @@ frappe.ui.form.on("Sales Order", {
         lm_add_freight(frm);
     },
 
+    // Ticking "Send Email To Freight and Forwarder": validate shipment details + ask for confirmation
+    custom_send_email_to_freight_and_forwarder: function (frm) {
+        toggle_freight_email_mandatory(frm);
+
+        if (!frm.doc.custom_send_email_to_freight_and_forwarder) return;
+
+        const missing = get_missing_freight_fields(frm);
+        if (missing.length) {
+            frm.set_value("custom_send_email_to_freight_and_forwarder", 0);
+            frappe.msgprint({
+                title: __("Missing Shipment Details"),
+                indicator: "red",
+                message: __("Please fill the following before sending email to Freight and Forwarder:") +
+                    "<br><br><b>" + missing.join("<br>") + "</b>",
+            });
+            return;
+        }
+
+        frappe.confirm(
+            __("Email will be sent to <b>{0}</b> when you save this Sales Order. Do you want to continue?",
+                [frm.doc.custom_freight_and_forwarder_email || ""]),
+            () => {
+                // confirmed - keep checked
+            },
+            () => {
+                frm.set_value("custom_send_email_to_freight_and_forwarder", 0);
+            }
+        );
+    },
+
+    // Safety net: block save if the email is requested but shipment details are missing
+    validate: function (frm) {
+        if (!frm.doc.custom_send_email_to_freight_and_forwarder) return;
+
+        const missing = get_missing_freight_fields(frm);
+        if (missing.length) {
+            frappe.throw({
+                title: __("Missing Shipment Details"),
+                message: __("Please fill the following before sending email to Freight and Forwarder:") +
+                    "<br><br><b>" + missing.join("<br>") + "</b>",
+            });
+        }
+    },
+
     party_name: function (frm) {
         set_dealer_from_customer(frm);
     },
 
     after_save: function (frm) {
         setup_dealer_liason_type(frm);
+        sync_customer_defaults(frm);
         sync_terms_to_master(frm);
     },
 
@@ -72,6 +125,7 @@ frappe.ui.form.on("Sales Order", {
         recalculate_all_commissions(frm);
         setup_dealer_liason_query(frm);
         render_mode_of_transport_checkboxes(frm);
+        toggle_freight_email_mandatory(frm);
 
 
         if (frm.doc.docstatus !== 1) return;
@@ -335,6 +389,18 @@ frappe.ui.form.on("Sales Order", {
 });
 
 
+function get_missing_freight_fields(frm) {
+    return FREIGHT_MANDATORY_FIELDS
+        .filter((f) => !(frm.doc[f] || "").toString().trim())
+        .map((f) => __(frm.fields_dict[f] ? frm.fields_dict[f].df.label : f));
+}
+
+function toggle_freight_email_mandatory(frm) {
+    const reqd = frm.doc.custom_send_email_to_freight_and_forwarder ? 1 : 0;
+    FREIGHT_MANDATORY_FIELDS.forEach((f) => frm.set_df_property(f, "reqd", reqd));
+}
+
+
 function show_pending_sales_order_message(frm) {
     const item_codes = [
         ...new Set((frm.doc.items || []).map((r) => r.item_code).filter(Boolean)),
@@ -426,6 +492,43 @@ function show_pending_sales_order_message(frm) {
             frm.dashboard.add_comment(html, "orange", true);
         },
     });
+}
+
+// Copy Payment Terms Template / Terms and Conditions chosen on the Sales Order back to the
+// Customer master, but only into fields that are still empty there (never overwrites).
+function sync_customer_defaults(frm) {
+    if (!frm.doc.customer) return;
+
+    const so_values = {
+        payment_terms: frm.doc.payment_terms_template,
+        custom_terms: frm.doc.tc_name,
+    };
+    if (!so_values.payment_terms && !so_values.custom_terms) return;
+
+    frappe.db
+        .get_value("Customer", frm.doc.customer, ["payment_terms", "custom_terms"])
+        .then((r) => {
+            const customer = (r && r.message) || {};
+            const updates = {};
+
+            Object.keys(so_values).forEach((field) => {
+                if (so_values[field] && !customer[field]) {
+                    updates[field] = so_values[field];
+                }
+            });
+
+            if (!Object.keys(updates).length) return;
+
+            frappe.db.set_value("Customer", frm.doc.customer, updates).then(() => {
+                const labels = [];
+                if (updates.payment_terms) labels.push(__("Payment Terms"));
+                if (updates.custom_terms) labels.push(__("Terms and Conditions"));
+                frappe.show_alert({
+                    message: __("{0} saved to Customer {1}", [labels.join(" & "), frm.doc.customer]),
+                    indicator: "green",
+                });
+            });
+        });
 }
 
 function sync_terms_to_master(frm) {

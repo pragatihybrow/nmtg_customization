@@ -5,6 +5,11 @@ from frappe.model.naming import getseries
 from erpnext.stock.doctype.item.item import Item
 
 
+def normalize_special_suffix(suffix):
+    s = re.sub(r"^[.\s]+", "", (suffix or "").strip())
+    return f".{s}" if s else ""
+
+
 def strip_fg_abbr(text):
     text = re.sub(r"\s*\bS?FG\b", "", text or "")
     return re.sub(r"\s{2,}", " ", text).strip()
@@ -111,7 +116,7 @@ class CustomItem(Item):
       
         if self.custom_special_item:
             # Entered in the Special Item popup; not stored on the Item
-            special_suffix = (self.get("special_suffix_tmp") or "").strip()
+            special_suffix = normalize_special_suffix(self.get("special_suffix_tmp"))
             if not special_suffix:
                 frappe.throw(_("Special Suffix is required for a Special Item"))
 
@@ -127,7 +132,8 @@ class CustomItem(Item):
                 target = None
 
             if target:
-                name_ctx[target] = f'{name_ctx.get(target, "")} {special_suffix}'.strip()
+                # No space before the suffix: "NHB100, NHB200.TECH"
+                name_ctx[target] = f'{name_ctx.get(target, "")}{special_suffix}'.strip()
 
         self.item_name = apply_pattern(matched_row.name_pattern, name_ctx)
         self.item_code = code_prefix + next_seq
