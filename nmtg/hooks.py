@@ -394,6 +394,7 @@ doc_events = {
         "on_submit": "nmtg.nmtg.doctype.new_employee_joinee.new_employee_joinee.create_new_employee_joinee",
     },
     "Employee": {
+        "before_insert": "nmtg.nmtg.doctype.new_employee_joinee.new_employee_joinee.set_employment_type_from_job_applicant",
         "after_insert": "nmtg.nmtg.doctype.new_employee_joinee.new_employee_joinee.link_back_to_joinee",
     },
   
@@ -413,6 +414,7 @@ scheduler_events = {
         "0 1 1 * *": ["nmtg.override.leave_application.allocate_short_leave"],
         "0 2 1 * *": ["nmtg.override.leave_credit.credit_monthly_leave"],
         "0 3 1 1 *": ["nmtg.override.leave_credit.encash_casual_leave"],
+        "0 8 * * *": ["nmtg.override.employee_birthday.send_birthday_emails"],
     },
       "hourly": [
         "nmtg.override.biometrics_integration_script.fetch_and_send_data"
